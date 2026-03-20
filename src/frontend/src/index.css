@@ -1,0 +1,103 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("/assets/fonts/BricolageGrotesque.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("/assets/fonts/PlusJakartaSans.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+@layer base {
+  :root {
+    --radius: 0.75rem;
+
+    /* Deep indigo primary */
+    --background: 0.98 0.006 250;
+    --foreground: 0.13 0.04 260;
+    --card: 1 0 0;
+    --card-foreground: 0.13 0.04 260;
+    --popover: 1 0 0;
+    --popover-foreground: 0.13 0.04 260;
+    --primary: 0.45 0.18 265;
+    --primary-foreground: 0.98 0.01 250;
+    --secondary: 0.94 0.03 250;
+    --secondary-foreground: 0.35 0.12 265;
+    --muted: 0.94 0.02 250;
+    --muted-foreground: 0.52 0.05 260;
+    --accent: 0.88 0.06 250;
+    --accent-foreground: 0.35 0.12 265;
+    --destructive: 0.58 0.22 27;
+    --destructive-foreground: 0.98 0 0;
+    --border: 0.9 0.03 250;
+    --input: 0.9 0.03 250;
+    --ring: 0.45 0.18 265;
+    --success: 0.55 0.17 155;
+    --success-foreground: 0.98 0.01 155;
+    --warning: 0.72 0.18 65;
+    --chart-1: 0.5 0.2 265;
+    --chart-2: 0.55 0.17 155;
+    --chart-3: 0.65 0.19 35;
+    --chart-4: 0.6 0.2 200;
+    --chart-5: 0.7 0.16 310;
+    --sidebar: 0.15 0.06 265;
+    --sidebar-foreground: 0.92 0.02 250;
+    --sidebar-primary: 0.65 0.18 265;
+    --sidebar-primary-foreground: 0.98 0.01 250;
+    --sidebar-accent: 0.22 0.08 265;
+    --sidebar-accent-foreground: 0.92 0.02 250;
+    --sidebar-border: 0.25 0.07 265;
+    --sidebar-ring: 0.5 0.18 265;
+  }
+
+  .dark {
+    --background: 0.12 0.04 265;
+    --foreground: 0.95 0.01 250;
+    --card: 0.17 0.06 265;
+    --card-foreground: 0.95 0.01 250;
+    --popover: 0.2 0.07 265;
+    --popover-foreground: 0.95 0.01 250;
+    --primary: 0.65 0.18 265;
+    --primary-foreground: 0.12 0.04 265;
+    --secondary: 0.22 0.07 265;
+    --secondary-foreground: 0.88 0.02 250;
+    --muted: 0.22 0.06 265;
+    --muted-foreground: 0.65 0.05 255;
+    --accent: 0.28 0.09 265;
+    --accent-foreground: 0.9 0.02 250;
+    --destructive: 0.65 0.22 27;
+    --destructive-foreground: 0.95 0 0;
+    --border: 0.28 0.07 265;
+    --input: 0.28 0.07 265;
+    --ring: 0.55 0.18 265;
+    --chart-1: 0.6 0.22 265;
+    --chart-2: 0.6 0.18 155;
+    --chart-3: 0.7 0.2 35;
+    --chart-4: 0.65 0.22 200;
+    --chart-5: 0.72 0.18 310;
+    --sidebar: 0.1 0.04 265;
+    --sidebar-foreground: 0.92 0.02 250;
+    --sidebar-primary: 0.6 0.2 265;
+    --sidebar-primary-foreground: 0.95 0.01 250;
+    --sidebar-accent: 0.18 0.06 265;
+    --sidebar-accent-foreground: 0.88 0.02 250;
+    --sidebar-border: 0.22 0.07 265;
+    --sidebar-ring: 0.5 0.18 265;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans;
+  }
+}
