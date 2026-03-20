@@ -93,7 +93,41 @@ const TECH_KEYWORDS = [
   "Networking",
   "OOP",
   "System Design",
+  "C",
+  "C#",
+  "PHP",
+  "Ruby",
+  "Dart",
+  "Flutter",
+  "Android",
+  "iOS",
+  "Jenkins",
+  "CI/CD",
+  "Agile",
+  "Scrum",
 ];
+
+// If a skill is detected, these implied skills are also considered present
+const SKILL_IMPLIES: Record<string, string[]> = {
+  MySQL: ["SQL"],
+  PostgreSQL: ["SQL"],
+  SQLite: ["SQL"],
+  "Node.js": ["Node", "JavaScript"],
+  Node: ["JavaScript"],
+  React: ["JavaScript"],
+  Angular: ["JavaScript", "TypeScript"],
+  Vue: ["JavaScript"],
+  Django: ["Python"],
+  Flask: ["Python"],
+  PyTorch: ["Python"],
+  TensorFlow: ["Python"],
+  Pandas: ["Python"],
+  NumPy: ["Python"],
+  "Scikit-learn": ["Python"],
+  Spring: ["Java"],
+  Kotlin: ["Java"],
+  Android: ["Java"],
+};
 
 const BRANCHES = [
   "Computer Science",
@@ -125,12 +159,52 @@ const BRANCH_ALIASES: Record<string, string> = {
   "Machine Learning": "Artificial Intelligence",
 };
 
-export function parseResumeText(text: string): ParsedResume {
+function extractReadableText(raw: string): string {
+  return raw.replace(/[^\x20-\x7E\n\r\t]/g, " ").replace(/\s+/g, " ");
+}
+
+function normaliseText(text: string): string {
+  return text.replace(/[\/|\u2022\u00B7,;()[\]{}:]/g, " ").replace(/\s+/g, " ");
+}
+
+function keywordFound(
+  keyword: string,
+  normText: string,
+  origText: string,
+): boolean {
+  const escaped = keyword.replace(/[+.#]/g, "\\$&");
+  try {
+    if (new RegExp(`\\b${escaped}\\b`, "i").test(normText)) return true;
+  } catch (_) {
+    /* ignore */
+  }
+  try {
+    if (
+      new RegExp(`(?:^|[^a-zA-Z0-9])${escaped}(?:$|[^a-zA-Z0-9])`, "i").test(
+        origText,
+      )
+    )
+      return true;
+  } catch (_) {
+    /* ignore */
+  }
+  try {
+    if (new RegExp(`(?:^|\\s)${escaped}(?:\\s|$)`, "i").test(origText))
+      return true;
+  } catch (_) {
+    /* ignore */
+  }
+  return false;
+}
+
+export function parseResumeText(rawText: string): ParsedResume {
+  const text = extractReadableText(rawText);
   const lines = text
     .split(/\n/)
     .map((l) => l.trim())
     .filter(Boolean);
   const result: ParsedResume = { detectedSkills: [] };
+  const normText = normaliseText(text);
 
   const emailMatch = text.match(
     /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/,
@@ -182,14 +256,23 @@ export function parseResumeText(text: string): ParsedResume {
     if (years.length) result.graduationYear = Math.max(...years);
   }
 
-  const detected: string[] = [];
+  const detectedSet = new Set<string>();
   for (const kw of TECH_KEYWORDS) {
-    const re = new RegExp(`\\b${kw.replace(/[+.]/g, "\\$&")}\\b`, "i");
-    if (re.test(text)) detected.push(kw);
+    if (keywordFound(kw, normText, text)) {
+      detectedSet.add(kw);
+    }
   }
-  result.detectedSkills = detected;
 
-  const kwCount = detected.length;
+  // Apply skill implications (e.g. MySQL implies SQL)
+  for (const [implier, implied] of Object.entries(SKILL_IMPLIES)) {
+    if (detectedSet.has(implier)) {
+      for (const s of implied) detectedSet.add(s);
+    }
+  }
+
+  result.detectedSkills = Array.from(detectedSet);
+
+  const kwCount = result.detectedSkills.length;
   if (kwCount >= 15) result.programmingSkills = 10;
   else if (kwCount >= 12) result.programmingSkills = 9;
   else if (kwCount >= 9) result.programmingSkills = 8;
@@ -296,6 +379,15 @@ export function generateResumeVerdict(
   const projects = parsed.projects ?? 0;
   const certifications = parsed.certifications ?? 0;
 
+  const detectedLower = new Set(detectedSkills.map((s) => s.toLowerCase()));
+
+  // SQL is considered present if SQL, MySQL, PostgreSQL, or SQLite is detected
+  const sqlPresent =
+    detectedLower.has("sql") ||
+    detectedLower.has("mysql") ||
+    detectedLower.has("postgresql") ||
+    detectedLower.has("sqlite");
+
   const academicsScore =
     cgpa > 0 ? Math.min(100, Math.round((cgpa / 10) * 100)) : 0;
   const technicalScore = Math.min(
@@ -333,7 +425,6 @@ export function generateResumeVerdict(
 
   let workReadyLabel: string;
   let workReadySummary: string;
-
   if (workReady) {
     workReadyLabel = "Ready for Work";
     workReadySummary =
@@ -401,13 +492,9 @@ export function generateResumeVerdict(
     );
   if (internships === 0)
     rejectionReasons.push("No internship experience detected");
-  if (programmingSkills < 4)
+  if (programmingSkills < 4 && detectedSkills.length < 3)
     rejectionReasons.push(
-      `Very limited programming skills detected (${detectedSkills.length} skill${detectedSkills.length !== 1 ? "s" : ""} found)`,
-    );
-  if (detectedSkills.length < 3)
-    rejectionReasons.push(
-      "Too few technical skills — add a dedicated Skills section",
+      `Very few technical skills found (${detectedSkills.length} detected) — add a dedicated Skills section`,
     );
   if (communicationSkills < 5)
     rejectionReasons.push("Communication skills not highlighted");
@@ -429,10 +516,32 @@ export function generateResumeVerdict(
     improvements.push(
       "Apply for internships or add personal/open-source projects",
     );
-  if (detectedSkills.length < 5)
-    improvements.push(
-      "Add a Skills section: Python/Java, SQL, Git, React, etc.",
-    );
+
+  if (detectedSkills.length < 5) {
+    const suggestSkills = [
+      "Python",
+      "Java",
+      "SQL",
+      "Git",
+      "React",
+      "JavaScript",
+    ]
+      .filter((s) => {
+        if (s === "SQL") return !sqlPresent;
+        return !detectedLower.has(s.toLowerCase());
+      })
+      .slice(0, 3);
+    if (suggestSkills.length > 0) {
+      improvements.push(
+        `Add more technical skills to your Skills section: ${suggestSkills.join(", ")}`,
+      );
+    } else {
+      improvements.push(
+        "Expand your Skills section with more tools and frameworks you know.",
+      );
+    }
+  }
+
   if (communicationSkills < 6)
     improvements.push(
       "Mention presentations, club activities, or team leadership roles",
@@ -448,6 +557,7 @@ export function generateResumeVerdict(
       "Add 2-3 projects with tech stack, your role, and outcomes",
     );
 
+  // Missing skills: only truly absent skills
   const importantSkills = [
     "Python",
     "Java",
@@ -460,9 +570,11 @@ export function generateResumeVerdict(
     "System Design",
     "Algorithms",
   ];
-  const detectedLower = detectedSkills.map((s) => s.toLowerCase());
   const missingSkills = importantSkills
-    .filter((s) => !detectedLower.includes(s.toLowerCase()))
+    .filter((s) => {
+      if (s === "SQL") return !sqlPresent;
+      return !detectedLower.has(s.toLowerCase());
+    })
     .slice(0, 6);
 
   return {

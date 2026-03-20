@@ -15,6 +15,7 @@ import {
   Lightbulb,
   Loader2,
   Pencil,
+  Save,
   TrendingUp,
   Upload,
   User,
@@ -23,9 +24,28 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useRef, useState } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  PolarAngleAxis,
+  PolarGrid,
+  PolarRadiusAxis,
+  Radar,
+  RadarChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { toast } from "sonner";
 import { useInternetIdentity } from "../hooks/useInternetIdentity";
-import { usePlacementPrediction, useUserProfile } from "../hooks/useQueries";
+import {
+  usePlacementPrediction,
+  useSaveStudentProfile,
+  useUserProfile,
+} from "../hooks/useQueries";
 import {
   type ParsedResume,
   type ResumeVerdict,
@@ -338,12 +358,12 @@ function VerdictPanel({ verdict }: { verdict: ResumeVerdict }) {
         </div>
       )}
 
-      {/* Missing skills */}
+      {/* Missing skills — only shown when NOT detected in resume */}
       {verdict.missingSkills.length > 0 && (
         <div>
           <p className="text-sm font-medium mb-2 flex items-center gap-1.5">
             <AlertCircle className="h-4 w-4 text-red-400" />
-            Key Skills Missing from Resume
+            Key Skills Not Found in Resume
           </p>
           <div className="flex flex-wrap gap-1.5">
             {verdict.missingSkills.map((skill) => (
@@ -356,18 +376,175 @@ function VerdictPanel({ verdict }: { verdict: ResumeVerdict }) {
               </Badge>
             ))}
           </div>
+          <p className="text-xs text-muted-foreground mt-1.5">
+            These important skills were not detected in your uploaded resume.
+          </p>
         </div>
       )}
     </div>
   );
 }
 
+function PredictionCharts({
+  prediction,
+}: {
+  prediction: {
+    profile: {
+      cgpa: number;
+      aptitudeTestScore: number;
+      technicalTestScore: number;
+      programmingSkills: bigint | number;
+      communicationSkills: bigint | number;
+      softSkills: bigint | number;
+      internships: bigint | number;
+    };
+  };
+}) {
+  const p = prediction.profile;
+  const prog = Number(p.programmingSkills);
+  const comm = Number(p.communicationSkills);
+  const soft = Number(p.softSkills);
+  const intern = Number(p.internships);
+
+  const radarData = [
+    { subject: "CGPA", value: p.cgpa * 10 },
+    { subject: "Aptitude", value: p.aptitudeTestScore },
+    { subject: "Technical", value: p.technicalTestScore },
+    { subject: "Programming", value: prog * 10 },
+    { subject: "Communication", value: comm * 10 },
+    { subject: "Soft Skills", value: soft * 10 },
+  ];
+
+  const barData = [
+    {
+      name: "CGPA",
+      score: Math.round(((p.cgpa * 2.0) / 10) * 100) / 1,
+      fill: "#6366f1",
+    },
+    {
+      name: "Aptitude",
+      score: Math.round((p.aptitudeTestScore / 10) * 100) / 1,
+      fill: "#8b5cf6",
+    },
+    {
+      name: "Technical",
+      score: Math.round(((p.technicalTestScore * 2.0) / 10) * 100) / 1,
+      fill: "#a78bfa",
+    },
+    {
+      name: "Programming",
+      score: Math.round(((prog * 10) / 10) * 100) / 1,
+      fill: "#06b6d4",
+    },
+    {
+      name: "Communication",
+      score: Math.round(((comm * 5) / 10) * 100) / 1,
+      fill: "#10b981",
+    },
+    {
+      name: "Soft Skills",
+      score: Math.round(((soft * 5) / 10) * 100) / 1,
+      fill: "#f59e0b",
+    },
+    {
+      name: "Internships",
+      score: Math.round(((intern * 5) / 10) * 100) / 1,
+      fill: "#f97316",
+    },
+  ];
+
+  return (
+    <div className="grid md:grid-cols-2 gap-6">
+      <motion.div
+        initial={{ opacity: 0, x: -20 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ delay: 0.3 }}
+        data-ocid="student.skills_chart.section"
+      >
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Zap className="h-4 w-4 text-primary" /> Skills Overview
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={260}>
+              <RadarChart data={radarData}>
+                <PolarGrid />
+                <PolarAngleAxis dataKey="subject" tick={{ fontSize: 11 }} />
+                <PolarRadiusAxis
+                  angle={30}
+                  domain={[0, 100]}
+                  tick={{ fontSize: 9 }}
+                />
+                <Radar
+                  name="Skills"
+                  dataKey="value"
+                  stroke="#6366f1"
+                  fill="#6366f1"
+                  fillOpacity={0.35}
+                />
+                <Tooltip
+                  formatter={(v: number) => [`${v.toFixed(0)}`, "Score"]}
+                />
+              </RadarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+      </motion.div>
+
+      <motion.div
+        initial={{ opacity: 0, x: 20 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ delay: 0.4 }}
+        data-ocid="student.score_breakdown.section"
+      >
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <TrendingUp className="h-4 w-4 text-primary" /> Score Breakdown
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart
+                data={barData}
+                margin={{ top: 5, right: 10, left: -10, bottom: 5 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                <XAxis dataKey="name" tick={{ fontSize: 10 }} />
+                <YAxis tick={{ fontSize: 10 }} domain={[0, 100]} />
+                <Tooltip
+                  formatter={(v: number) => [
+                    `${v.toFixed(1)}%`,
+                    "Contribution",
+                  ]}
+                />
+                <Bar dataKey="score" radius={[4, 4, 0, 0]}>
+                  {barData.map((entry) => (
+                    <Cell key={entry.name} fill={entry.fill} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+      </motion.div>
+    </div>
+  );
+}
+
 function ResumePredictor() {
+  const { identity } = useInternetIdentity();
+  const saveProfile = useSaveStudentProfile();
+
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [isParsing, setIsParsing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [parsed, setParsed] = useState<ParsedResume | null>(null);
   const [score, setScore] = useState<number | null>(null);
   const [verdict, setVerdict] = useState<ResumeVerdict | null>(null);
+  const [profileSaved, setProfileSaved] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -376,6 +553,7 @@ function ResumePredictor() {
     setParsed(null);
     setScore(null);
     setVerdict(null);
+    setProfileSaved(false);
   }
 
   function handleParse() {
@@ -398,6 +576,41 @@ function ResumePredictor() {
       toast.error("Could not read file. Try a .txt resume.");
     };
     reader.readAsText(resumeFile);
+  }
+
+  async function handleSaveProfile() {
+    if (!parsed || !identity) {
+      toast.error("Please sign in to save your profile.");
+      return;
+    }
+    setIsSaving(true);
+    try {
+      await saveProfile.mutateAsync({
+        id: identity.getPrincipal() as any,
+        fullName: parsed.fullName ?? "",
+        email: parsed.email ?? "",
+        branch: parsed.branch ?? "Computer Science",
+        graduationYear: BigInt(
+          parsed.graduationYear ?? new Date().getFullYear(),
+        ),
+        cgpa: parsed.cgpa ?? 7.0,
+        aptitudeTestScore: parsed.aptitudeTestScore ?? 60,
+        technicalTestScore: parsed.technicalTestScore ?? 60,
+        communicationSkills: BigInt(parsed.communicationSkills ?? 5),
+        programmingSkills: BigInt(parsed.programmingSkills ?? 5),
+        softSkills: BigInt(parsed.softSkills ?? 5),
+        internships: BigInt(parsed.internships ?? 0),
+        placementScore: score ?? 0,
+      });
+      setProfileSaved(true);
+      toast.success(
+        "Profile saved from resume! Your prediction score is updated.",
+      );
+    } catch {
+      toast.error("Failed to save profile. Please try again.");
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   const scoreColor =
@@ -430,11 +643,11 @@ function ResumePredictor() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <FileText className="h-5 w-5 text-primary" />
-            Resume-Based Quick Prediction
+            Resume-Based Prediction
           </CardTitle>
           <p className="text-sm text-muted-foreground">
-            Upload your resume for an instant AI placement estimate — no profile
-            needed.
+            Upload your resume for an instant placement estimate. Skills are
+            detected automatically and your profile is saved.
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -502,26 +715,35 @@ function ResumePredictor() {
                     Score: {score} / 100
                   </Badge>
                   <p className="text-xs text-muted-foreground max-w-xs">
-                    This is an estimate based on your resume. Save your full
-                    profile for a more accurate prediction.
+                    Based on skills and information detected in your resume.
                   </p>
                 </div>
               </div>
 
-              {parsed.detectedSkills.length > 0 && (
+              {/* Skills detected in the resume */}
+              {parsed.detectedSkills.length > 0 ? (
                 <div>
-                  <p className="text-sm font-medium mb-2">Detected Skills:</p>
+                  <p className="text-sm font-medium mb-2 flex items-center gap-1.5">
+                    <CheckCircle2 className="h-4 w-4 text-green-500" />
+                    Skills Found in Your Resume ({parsed.detectedSkills.length})
+                  </p>
                   <div className="flex flex-wrap gap-1.5">
                     {parsed.detectedSkills.map((skill) => (
                       <Badge
                         key={skill}
                         variant="secondary"
-                        className="text-xs"
+                        className="text-xs bg-green-50 text-green-700 border-green-200"
                       >
                         {skill}
                       </Badge>
                     ))}
                   </div>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
+                  No technical skills detected in the resume. Make sure your
+                  resume is a plain text (.txt) file or a text-based PDF for
+                  best results.
                 </div>
               )}
 
@@ -555,19 +777,63 @@ function ResumePredictor() {
               {/* Verdict Panel */}
               <VerdictPanel verdict={verdict} />
 
-              <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 flex items-start gap-2">
-                <TrendingUp className="h-4 w-4 text-primary shrink-0 mt-0.5" />
-                <p className="text-xs text-muted-foreground">
-                  Want a precise prediction?{" "}
-                  <Link
-                    to="/student/profile"
-                    className="text-primary font-medium underline underline-offset-2"
-                  >
-                    Complete your full profile
-                  </Link>{" "}
-                  for a detailed score with personalized improvement tips.
-                </p>
-              </div>
+              {/* Save Profile Button */}
+              {identity && (
+                <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
+                  {profileSaved ? (
+                    <div className="flex items-center gap-2 text-green-700 text-sm">
+                      <CheckCircle2 className="h-4 w-4" />
+                      Profile saved successfully! Your prediction score is
+                      updated.
+                    </div>
+                  ) : (
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                      <div className="flex-1">
+                        <p className="text-sm font-medium">
+                          Save resume data to your profile
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          This will update your student profile with the
+                          detected information and prediction score.
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        onClick={handleSaveProfile}
+                        disabled={isSaving}
+                        data-ocid="resume.save_profile.button"
+                      >
+                        {isSaving ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />{" "}
+                            Saving…
+                          </>
+                        ) : (
+                          <>
+                            <Save className="mr-2 h-4 w-4" /> Save to Profile
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {!identity && (
+                <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 flex items-start gap-2">
+                  <TrendingUp className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+                  <p className="text-xs text-muted-foreground">
+                    Want to save this prediction?{" "}
+                    <Link
+                      to="/student/profile"
+                      className="text-primary font-medium underline underline-offset-2"
+                    >
+                      Sign in and complete your full profile
+                    </Link>{" "}
+                    for a detailed score.
+                  </p>
+                </div>
+              )}
             </motion.div>
           )}
         </CardContent>
@@ -654,8 +920,8 @@ export default function StudentDashboard() {
             <User className="h-16 w-16 text-muted-foreground mx-auto mb-4" />
             <h3 className="font-semibold text-xl mb-2">No profile yet</h3>
             <p className="text-muted-foreground mb-6 max-w-sm mx-auto">
-              Create your student profile to get your AI placement prediction
-              score.
+              Upload your resume below for an instant prediction, or create your
+              full profile for detailed insights.
             </p>
             <Link
               to="/student/profile"
@@ -847,6 +1113,8 @@ export default function StudentDashboard() {
               </Card>
             </motion.div>
           </div>
+
+          <PredictionCharts prediction={prediction} />
 
           <div className="flex justify-center">
             <Link

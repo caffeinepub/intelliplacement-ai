@@ -1,4 +1,5 @@
 import { Toaster } from "@/components/ui/sonner";
+import { useQuery } from "@tanstack/react-query";
 import {
   Link,
   Outlet,
@@ -7,8 +8,10 @@ import {
   createRoute,
   createRouter,
 } from "@tanstack/react-router";
-import { Brain } from "lucide-react";
+import { Brain, ShieldCheck } from "lucide-react";
+import { useActor } from "./hooks/useActor";
 import { useInternetIdentity } from "./hooks/useInternetIdentity";
+import AdminDashboard from "./pages/AdminDashboard";
 import BrowseStudents from "./pages/BrowseStudents";
 import CompanyDashboard from "./pages/CompanyDashboard";
 import CompanyProfileForm from "./pages/CompanyProfileForm";
@@ -16,9 +19,23 @@ import LandingPage from "./pages/LandingPage";
 import StudentDashboard from "./pages/StudentDashboard";
 import StudentProfileForm from "./pages/StudentProfileForm";
 
+function useIsAdmin() {
+  const { actor, isFetching } = useActor();
+  const { identity } = useInternetIdentity();
+  return useQuery({
+    queryKey: ["isAdmin"],
+    queryFn: async () => {
+      if (!actor) return false;
+      return actor.isCallerAdmin();
+    },
+    enabled: !!actor && !isFetching && !!identity,
+  });
+}
+
 function RootLayout() {
   const { identity, login, clear, isLoggingIn } = useInternetIdentity();
   const isLoggedIn = !!identity;
+  const { data: isAdmin } = useIsAdmin();
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
@@ -53,6 +70,16 @@ function RootLayout() {
                 >
                   Company
                 </Link>
+                {isAdmin && (
+                  <Link
+                    to="/admin"
+                    className="flex items-center gap-1 text-sm font-medium text-primary hover:text-primary/80 transition-colors"
+                    data-ocid="nav.admin.link"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Admin
+                  </Link>
+                )}
               </>
             )}
             {isLoggedIn ? (
@@ -82,20 +109,6 @@ function RootLayout() {
       <main className="flex-1">
         <Outlet />
       </main>
-
-      <footer className="border-t border-border py-6">
-        <div className="container mx-auto px-4 text-center text-sm text-muted-foreground">
-          © {new Date().getFullYear()}.{" "}
-          <a
-            href={`https://caffeine.ai?utm_source=caffeine-footer&utm_medium=referral&utm_content=${encodeURIComponent(window.location.hostname)}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:text-foreground transition-colors"
-          >
-            Built with ❤️ using caffeine.ai
-          </a>
-        </div>
-      </footer>
 
       <Toaster richColors position="top-right" />
     </div>
@@ -140,6 +153,12 @@ const browseStudentsRoute = createRoute({
   component: BrowseStudents,
 });
 
+const adminRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin",
+  component: AdminDashboard,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   studentDashboardRoute,
@@ -147,6 +166,7 @@ const routeTree = rootRoute.addChildren([
   companyDashboardRoute,
   companyProfileRoute,
   browseStudentsRoute,
+  adminRoute,
 ]);
 
 const router = createRouter({ routeTree });

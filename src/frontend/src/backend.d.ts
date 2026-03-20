@@ -48,6 +48,7 @@ export interface backendInterface {
     addUpdateCompanyProfile(profile: CompanyProfile): Promise<void>;
     addUpdateStudentProfile(profile: StudentProfile): Promise<void>;
     assignCallerUserRole(user: Principal, role: UserRole): Promise<void>;
+    claimAdminIfNone(): Promise<boolean>;
     getAllCompanies(): Promise<Array<CompanyProfile>>;
     getAllStudentsForCompanies(): Promise<Array<StudentProfile>>;
     getCallerUserProfile(): Promise<UserProfile | null>;

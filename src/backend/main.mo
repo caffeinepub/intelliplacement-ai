@@ -59,10 +59,48 @@ actor {
     name : Text;
   };
 
+  // --- Stable storage (persists across upgrades) ---
+  var stableStudentProfiles : [(Principal, StudentProfile)] = [];
+  var stableCompanyProfiles : [(Principal, CompanyProfile)] = [];
+  var stableShortlists : [(Principal, [Principal])] = [];
+  var stableUserProfiles : [(Principal, UserProfile)] = [];
+
+  // In-memory maps (populated from stable storage on upgrade)
   let companyProfiles = Map.empty<Principal, CompanyProfile>();
   let studentProfiles = Map.empty<Principal, StudentProfile>();
   let shortlists = Map.empty<Principal, List.List<Principal>>();
   let userProfiles = Map.empty<Principal, UserProfile>();
+
+  // Restore from stable storage on upgrade
+  system func postupgrade() {
+    for ((k, v) in stableStudentProfiles.vals()) {
+      studentProfiles.add(k, v);
+    };
+    for ((k, v) in stableCompanyProfiles.vals()) {
+      companyProfiles.add(k, v);
+    };
+    for ((k, v) in stableShortlists.vals()) {
+      let list = List.empty<Principal>();
+      for (p in v.vals()) { list.add(p) };
+      shortlists.add(k, list);
+    };
+    for ((k, v) in stableUserProfiles.vals()) {
+      userProfiles.add(k, v);
+    };
+  };
+
+  // Save to stable storage before upgrade
+  system func preupgrade() {
+    stableStudentProfiles := studentProfiles.entries().toArray();
+    stableCompanyProfiles := companyProfiles.entries().toArray();
+    stableUserProfiles := userProfiles.entries().toArray();
+    // Build stableShortlists using a loop to avoid named-parameter subtyping issues
+    let buf = List.empty<(Principal, [Principal])>();
+    for ((k, v) in shortlists.entries()) {
+      buf.add((k, v.toArray()));
+    };
+    stableShortlists := buf.toArray();
+  };
 
   let accessControlState = AccessControl.initState();
   include MixinAuthorization(accessControlState);
@@ -75,12 +113,21 @@ actor {
     };
   };
 
-  // Helper function to check if caller is a student
-  func isStudent(caller : Principal) : Bool {
-    switch (userProfiles.get(caller)) {
-      case (null) { false };
-      case (?profile) { profile.role == "student" };
+  // Claim admin if no admin has been assigned yet -- first caller becomes the owner/admin
+  public shared ({ caller }) func claimAdminIfNone() : async Bool {
+    if (caller.isAnonymous()) {
+      return false;
     };
+    if (AccessControl.isAdmin(accessControlState, caller)) {
+      return true; // already admin
+    };
+    // Only allow claiming if no admin has been assigned yet
+    if (not accessControlState.adminAssigned) {
+      accessControlState.userRoles.add(caller, #admin);
+      accessControlState.adminAssigned := true;
+      return true;
+    };
+    return false; // admin already exists, cannot claim
   };
 
   // Required by frontend: Get caller's user profile
@@ -166,7 +213,7 @@ actor {
     if (weightedScore > 100.0) { 100.0 } else { weightedScore };
   };
 
-  // Get all company profiles - accessible to authenticated users (students looking for companies)
+  // Get all company profiles - accessible to authenticated users
   public query ({ caller }) func getAllCompanies() : async [CompanyProfile] {
     if (not (AccessControl.hasPermission(accessControlState, caller, #user))) {
       Runtime.trap("Only authenticated users can view companies");
@@ -180,8 +227,8 @@ actor {
       Runtime.trap("Only authenticated users can view student profiles");
     };
 
-    if (not isCompany(caller)) {
-      Runtime.trap("Only companies can view all student profiles");
+    if (not (isCompany(caller) or AccessControl.isAdmin(accessControlState, caller))) {
+      Runtime.trap("Only companies or admins can view all student profiles");
     };
 
     studentProfiles.values().toArray().sort();
@@ -193,8 +240,8 @@ actor {
       Runtime.trap("Only authenticated users can view student rankings");
     };
 
-    if (not isCompany(caller)) {
-      Runtime.trap("Only companies can view ranked student profiles");
+    if (not (isCompany(caller) or AccessControl.isAdmin(accessControlState, caller))) {
+      Runtime.trap("Only companies or admins can view ranked student profiles");
     };
 
     let allStudents = studentProfiles.values().toArray().sort(StudentProfile.compareByScore);
@@ -253,7 +300,7 @@ actor {
     shortlists.add(caller, filteredShortlist);
   };
 
-  // Get all shortlisted students for a company - only for the company itself
+  // Get all shortlisted students for a company
   public query ({ caller }) func getShortlistedStudentsForCompany() : async [StudentProfile] {
     if (not (AccessControl.hasPermission(accessControlState, caller, #user))) {
       Runtime.trap("Unauthorized: Only authenticated users can view shortlisted students");
@@ -287,38 +334,38 @@ actor {
   };
 
   // Get placement prediction result for a student
-  // Accessible by: the student themselves, companies, or admins
   public query ({ caller }) func getPlacementPredictionResult(studentId : Principal) : async PlacementPredictionResult {
     if (not (AccessControl.hasPermission(accessControlState, caller, #user))) {
       Runtime.trap("Unauthorized: Only authenticated users can view prediction results");
     };
 
-    // Allow if caller is the student themselves, or caller is a company, or caller is admin
     let isOwnProfile = (caller == studentId);
-    let isCallerCompany = isCompany(caller);
-    let isCallerAdmin = AccessControl.isAdmin(accessControlState, caller);
+    let callerIsCompany = isCompany(caller);
+    let callerIsAdmin = AccessControl.isAdmin(accessControlState, caller);
 
-    if (not (isOwnProfile or isCallerCompany or isCallerAdmin)) {
-      Runtime.trap("Unauthorized: Only the student themselves or companies can view prediction results");
+    if (not (isOwnProfile or callerIsCompany or callerIsAdmin)) {
+      Runtime.trap("Unauthorized: Can only view your own prediction or requires company/admin access");
     };
 
     let profile = switch (studentProfiles.get(studentId)) {
-      case (null) { Runtime.trap("Student does not exist") };
-      case (?profile) { profile };
+      case (null) { Runtime.trap("Student profile not found") };
+      case (?p) { p };
     };
 
     let strengthsList = List.empty<Text>();
     let improvementList = List.empty<Text>();
 
-    if (profile.cgpa >= 8.0) { strengthsList.add("Strong academic performance (High CGPA)") };
-    if (profile.aptitudeTestScore >= 7.0) { strengthsList.add("Excellent aptitude test score") };
-    if (profile.technicalTestScore >= 7.0) { strengthsList.add("Strong technical skills") };
+    // Strengths
+    if (profile.cgpa >= 8.0) { strengthsList.add("Strong academic performance (CGPA >= 8.0)") };
+    if (profile.aptitudeTestScore >= 7.0) { strengthsList.add("Good aptitude test score") };
+    if (profile.technicalTestScore >= 7.0) { strengthsList.add("Strong technical knowledge") };
     if (profile.communicationSkills >= 8) { strengthsList.add("Excellent communication skills") };
-    if (profile.programmingSkills >= 8) { strengthsList.add("Advanced programming skills") };
-    if (profile.internships >= 2) { strengthsList.add("Multiple internships") };
-    if (profile.softSkills >= 8) { strengthsList.add("Excellent soft skills") };
+    if (profile.programmingSkills >= 8) { strengthsList.add("Strong programming skills") };
+    if (profile.internships >= 2) { strengthsList.add("Solid internship experience") };
+    if (profile.softSkills >= 8) { strengthsList.add("Strong soft skills") };
 
-    if (profile.cgpa < 7.0) { improvementList.add("Improve academic performance") };
+    // Improvement tips
+    if (profile.cgpa < 7.0) { improvementList.add("Focus on improving your CGPA above 7.0") };
     if (profile.aptitudeTestScore < 7.0) { improvementList.add("Practice aptitude tests to improve your score") };
     if (profile.technicalTestScore < 7.0) { improvementList.add("Work on your technical skills") };
     if (profile.communicationSkills < 7) { improvementList.add("Focus on developing strong communication skills") };
@@ -335,7 +382,7 @@ actor {
 
   // Demo data seeding - admin only
   public shared ({ caller }) func seedDemoData() : async () {
-    if (not (AccessControl.hasPermission(accessControlState, caller, #admin))) {
+    if (not (AccessControl.isAdmin(accessControlState, caller))) {
       Runtime.trap("Only admin can seed demo data");
     };
 
@@ -345,7 +392,6 @@ actor {
       Principal.fromText("v2zya-p6gjs-87sdi-4exbb-3rkcd-tss2i-tkhan-chb4f-yraxz-piej7-fqe"),
     ];
 
-    // Seed 3 companies with specific principal IDs
     let companiesArray = [
       {
         id = companyIds[0];
@@ -396,158 +442,17 @@ actor {
       Principal.fromText("hldlo-ufrqq-32ubw-etzaz-5pjlk-ymoaz-bzx3q-lbkkc-7umr5-tu2xj-nae"),
     ];
 
-    // Seed 10 students with specific principal IDs
     let studentsArray = [
-      {
-        id = studentIds[0];
-        fullName = "Alok Bhatt";
-        email = "alok.bhatt@example.com";
-        cgpa = 8.2;
-        aptitudeTestScore = 7.4;
-        technicalTestScore = 8.1;
-        communicationSkills = 9;
-        programmingSkills = 8;
-        internships = 2;
-        softSkills = 8;
-        branch = "Computer Science";
-        graduationYear = 2024;
-        placementScore = 0.0;
-      },
-      {
-        id = studentIds[1];
-        fullName = "Priya Sinha";
-        email = "priya.sinha@example.com";
-        cgpa = 7.8;
-        aptitudeTestScore = 8.0;
-        technicalTestScore = 7.5;
-        communicationSkills = 7;
-        programmingSkills = 8;
-        internships = 1;
-        softSkills = 9;
-        branch = "Electrical Engineering";
-        graduationYear = 2023;
-        placementScore = 0.0;
-      },
-      {
-        id = studentIds[2];
-        fullName = "Rohan Jha";
-        email = "rohan.jha@example.com";
-        cgpa = 6.7;
-        aptitudeTestScore = 6.5;
-        technicalTestScore = 7.0;
-        communicationSkills = 8;
-        programmingSkills = 6;
-        internships = 0;
-        softSkills = 7;
-        branch = "Mechanical Engineering";
-        graduationYear = 2024;
-        placementScore = 0.0;
-      },
-      {
-        id = studentIds[3];
-        fullName = "Sneha Das";
-        email = "sneha.das@example.com";
-        cgpa = 8.8;
-        aptitudeTestScore = 7.8;
-        technicalTestScore = 8.4;
-        communicationSkills = 9;
-        programmingSkills = 9;
-        internships = 3;
-        softSkills = 8;
-        branch = "Information Technology";
-        graduationYear = 2024;
-        placementScore = 0.0;
-      },
-      {
-        id = studentIds[4];
-        fullName = "Aman Mehra";
-        email = "aman.mehra@example.com";
-        cgpa = 7.1;
-        aptitudeTestScore = 6.8;
-        technicalTestScore = 7.2;
-        communicationSkills = 6;
-        programmingSkills = 7;
-        internships = 1;
-        softSkills = 8;
-        branch = "Civil Engineering";
-        graduationYear = 2023;
-        placementScore = 0.0;
-      },
-      {
-        id = studentIds[5];
-        fullName = "Ritika Sharma";
-        email = "ritika.sharma@example.com";
-        cgpa = 9.0;
-        aptitudeTestScore = 8.3;
-        technicalTestScore = 8.8;
-        communicationSkills = 8;
-        programmingSkills = 10;
-        internships = 2;
-        softSkills = 8;
-        branch = "Computer Science";
-        graduationYear = 2023;
-        placementScore = 0.0;
-      },
-      {
-        id = studentIds[6];
-        fullName = "Rahul Ghosh";
-        email = "rahul.ghosh@example.com";
-        cgpa = 7.5;
-        aptitudeTestScore = 7.2;
-        technicalTestScore = 7.3;
-        communicationSkills = 7;
-        programmingSkills = 8;
-        internships = 1;
-        softSkills = 7;
-        branch = "Electronics";
-        graduationYear = 2024;
-        placementScore = 0.0;
-      },
-      {
-        id = studentIds[7];
-        fullName = "Nisha Kapoor";
-        email = "nisha.kapoor@example.com";
-        cgpa = 8.1;
-        aptitudeTestScore = 8.0;
-        technicalTestScore = 8.2;
-        communicationSkills = 9;
-        programmingSkills = 9;
-        internships = 2;
-        softSkills = 8;
-        branch = "Mechanical Engineering";
-        graduationYear = 2024;
-        placementScore = 0.0;
-      },
-      {
-        id = studentIds[8];
-        fullName = "Ankit Reddy";
-        email = "ankit.reddy@example.com";
-        cgpa = 7.8;
-        aptitudeTestScore = 7.5;
-        technicalTestScore = 7.9;
-        communicationSkills = 8;
-        programmingSkills = 7;
-        internships = 2;
-        softSkills = 8;
-        branch = "Electrical Engineering";
-        graduationYear = 2023;
-        placementScore = 0.0;
-      },
-      {
-        id = studentIds[9];
-        fullName = "Shreya Bhattacharya";
-        email = "shreya.bhattacharya@example.com";
-        cgpa = 8.5;
-        aptitudeTestScore = 8.1;
-        technicalTestScore = 8.6;
-        communicationSkills = 9;
-        programmingSkills = 9;
-        internships = 3;
-        softSkills = 9;
-        branch = "Information Technology";
-        graduationYear = 2024;
-        placementScore = 0.0;
-      },
+      { id = studentIds[0]; fullName = "Alok Bhatt"; email = "alok.bhatt@example.com"; cgpa = 8.2; aptitudeTestScore = 7.4; technicalTestScore = 8.1; communicationSkills = 9; programmingSkills = 8; internships = 2; softSkills = 8; branch = "Computer Science"; graduationYear = 2024; placementScore = 0.0 },
+      { id = studentIds[1]; fullName = "Priya Sinha"; email = "priya.sinha@example.com"; cgpa = 7.8; aptitudeTestScore = 8.0; technicalTestScore = 7.5; communicationSkills = 7; programmingSkills = 8; internships = 1; softSkills = 9; branch = "Electrical Engineering"; graduationYear = 2023; placementScore = 0.0 },
+      { id = studentIds[2]; fullName = "Rohan Jha"; email = "rohan.jha@example.com"; cgpa = 6.7; aptitudeTestScore = 6.5; technicalTestScore = 7.0; communicationSkills = 8; programmingSkills = 6; internships = 0; softSkills = 7; branch = "Mechanical Engineering"; graduationYear = 2024; placementScore = 0.0 },
+      { id = studentIds[3]; fullName = "Sneha Das"; email = "sneha.das@example.com"; cgpa = 8.8; aptitudeTestScore = 7.8; technicalTestScore = 8.4; communicationSkills = 9; programmingSkills = 9; internships = 3; softSkills = 8; branch = "Information Technology"; graduationYear = 2024; placementScore = 0.0 },
+      { id = studentIds[4]; fullName = "Aman Mehra"; email = "aman.mehra@example.com"; cgpa = 7.1; aptitudeTestScore = 6.8; technicalTestScore = 7.2; communicationSkills = 6; programmingSkills = 7; internships = 1; softSkills = 8; branch = "Civil Engineering"; graduationYear = 2023; placementScore = 0.0 },
+      { id = studentIds[5]; fullName = "Ritika Sharma"; email = "ritika.sharma@example.com"; cgpa = 9.0; aptitudeTestScore = 8.3; technicalTestScore = 8.8; communicationSkills = 8; programmingSkills = 10; internships = 2; softSkills = 8; branch = "Computer Science"; graduationYear = 2023; placementScore = 0.0 },
+      { id = studentIds[6]; fullName = "Rahul Ghosh"; email = "rahul.ghosh@example.com"; cgpa = 7.5; aptitudeTestScore = 7.2; technicalTestScore = 7.3; communicationSkills = 7; programmingSkills = 8; internships = 1; softSkills = 7; branch = "Electronics"; graduationYear = 2024; placementScore = 0.0 },
+      { id = studentIds[7]; fullName = "Nisha Kapoor"; email = "nisha.kapoor@example.com"; cgpa = 8.1; aptitudeTestScore = 8.0; technicalTestScore = 8.2; communicationSkills = 9; programmingSkills = 9; internships = 2; softSkills = 8; branch = "Mechanical Engineering"; graduationYear = 2024; placementScore = 0.0 },
+      { id = studentIds[8]; fullName = "Ankit Reddy"; email = "ankit.reddy@example.com"; cgpa = 7.8; aptitudeTestScore = 7.5; technicalTestScore = 7.9; communicationSkills = 8; programmingSkills = 7; internships = 2; softSkills = 8; branch = "Electrical Engineering"; graduationYear = 2023; placementScore = 0.0 },
+      { id = studentIds[9]; fullName = "Shreya Bhattacharya"; email = "shreya.bhattacharya@example.com"; cgpa = 8.5; aptitudeTestScore = 8.1; technicalTestScore = 8.6; communicationSkills = 9; programmingSkills = 9; internships = 3; softSkills = 9; branch = "Information Technology"; graduationYear = 2024; placementScore = 0.0 },
     ];
 
     studentsArray.forEach(

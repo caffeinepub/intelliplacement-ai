@@ -131,6 +131,7 @@ export interface backendInterface {
     addUpdateCompanyProfile(profile: CompanyProfile): Promise<void>;
     addUpdateStudentProfile(profile: StudentProfile): Promise<void>;
     assignCallerUserRole(user: Principal, role: UserRole): Promise<void>;
+    claimAdminIfNone(): Promise<boolean>;
     getAllCompanies(): Promise<Array<CompanyProfile>>;
     getAllStudentsForCompanies(): Promise<Array<StudentProfile>>;
     getCallerUserProfile(): Promise<UserProfile | null>;
@@ -201,6 +202,20 @@ export class Backend implements backendInterface {
             }
         } else {
             const result = await this.actor.assignCallerUserRole(arg0, to_candid_UserRole_n1(this._uploadFile, this._downloadFile, arg1));
+            return result;
+        }
+    }
+    async claimAdminIfNone(): Promise<boolean> {
+        if (this.processError) {
+            try {
+                const result = await this.actor.claimAdminIfNone();
+                return result;
+            } catch (e) {
+                this.processError(e);
+                throw new Error("unreachable");
+            }
+        } else {
+            const result = await this.actor.claimAdminIfNone();
             return result;
         }
     }

@@ -47,6 +47,7 @@ export interface _SERVICE {
   'addUpdateCompanyProfile' : ActorMethod<[CompanyProfile], undefined>,
   'addUpdateStudentProfile' : ActorMethod<[StudentProfile], undefined>,
   'assignCallerUserRole' : ActorMethod<[Principal, UserRole], undefined>,
+  'claimAdminIfNone' : ActorMethod<[], boolean>,
   'getAllCompanies' : ActorMethod<[], Array<CompanyProfile>>,
   'getAllStudentsForCompanies' : ActorMethod<[], Array<StudentProfile>>,
   'getCallerUserProfile' : ActorMethod<[], [] | [UserProfile]>,

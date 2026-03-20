@@ -108,9 +108,12 @@ export function useSaveStudentProfile() {
       await actor.addUpdateStudentProfile(profile);
     },
     onSuccess: () => {
+      // Invalidate all queries so dashboard refreshes with new saved data
       qc.invalidateQueries({ queryKey: ["userProfile"] });
-      qc.invalidateQueries({ queryKey: ["prediction"] });
+      // Use exact: false to invalidate ALL prediction queries regardless of studentId
+      qc.invalidateQueries({ queryKey: ["prediction"], exact: false });
       qc.invalidateQueries({ queryKey: ["topStudents"] });
+      qc.invalidateQueries({ queryKey: ["allStudents"] });
     },
   });
 }
